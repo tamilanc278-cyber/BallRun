@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<body style="margin:0;overflow:hidden;touch-action:none"><canvas id="c"></canvas>
+<script>
+var c = document.getElementById('c'), g = c.getContext('2d');
+var W = c.width = innerWidth, H = c.height = innerHeight;
+var level = +localStorage.getItem('lv') || 1, coins = +localStorage.getItem('co') || 0;
+var road, pos, bx, spin, state = 'ready', last = 0, px = 0;
+function build(){
+  road = []; var x = 0, n = 50 + level * 8;
+  for(var i = 0; i < n; i++){
+    var s = {x:0, w:1};
+    if(i > 7 && i < n - 5){
+      if(i % 4 == 0) x = Math.max(-.6, Math.min(.6, x + (Math.random() - .5) * .6));
+      s.w = Math.floor(i / 6) % 3 == 2 ? .55 : 1;
+      if(i % 6 == 3 && s.w == 1) s.block = x + (Math.random() < .5 ? -.55 : .55);
+      else if(i % 2) s.coin = x + (Math.random() - .5) * .5;
+    }
+    s.x = x; road.push(s);
+  }
+  pos = 0; bx = 0; spin = 0;
+}
+function P(x, z){
+  var d = Math.max(.6, z - pos + 4);
+  return [W / 2 + x * W * 1.7 / d, H * .3 + H * 1.8 / d];
+}
+function quad(a, b, col){
+  g.fillStyle = col; g.beginPath();
+  g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]);
+  g.lineTo(b[2], b[3]); g.lineTo(a[2], a[3]); g.fill();
+}
+function circle(x, y, r, col){
+  g.fillStyle = col; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+}
+function text(t, y, size){
+  g.font = 'bold ' + size + 'px sans-serif'; g.textAlign = 'center';
+  g.lineWidth = 6; g.strokeStyle = '#123'; g.strokeText(t, W / 2, y);
+  g.fillStyle = '#fff'; g.fillText(t, W / 2, y);
+}
+function draw(){
+  var sky = g.createLinearGradient(0, 0, 0, H);
+  sky.addColorStop(0, '#4fc3f7'); sky.addColorStop(1, '#e1bee7');
+  g.fillStyle = sky; g.fillRect(0, 0, W, H);
+  var first = Math.max(0, Math.floor(pos) - 2);
+  for(var i = Math.min(road.length - 1, first + 30); i >= first; i--){
+    var s = road[i], l = P(s.x - s.w, i), r = P(s.x + s.w, i), L = P(s.x - s.w, i + 1), R = P(s.x + s.w, i + 1);
+    var col = i == road.length - 1 ? '#ffd600' : i % 2 ? '#7b1fa2' : '#ab47bc';
+    quad([l[0], l[1], r[0], r[1]], [L[0], L[1], R[0], R[1]], col);
+    var k = W * 1.7 / Math.max(.6, i - pos + 4);
+    if(s.block != null){
+      var b = P(s.block, i);
+      g.fillStyle = '#e53935'; g.fillRect(b[0] - k * .25, b[1] - k * .4, k * .5, k * .4);
+    }
+    if(s.coin != null){ var q = P(s.coin, i); circle(q[0], q[1] - k * .15, k * .1, '#ffeb3b'); }
+  }
+  var p = P(bx, pos), rad = W * .1;
+  circle(p[0], p[1] - rad, rad, '#ff6d00');
+  g.strokeStyle = '#fff'; g.lineWidth = rad * .25; g.beginPath();
+  g.ellipse(p[0], p[1] - rad, rad * .92, rad * .9 * Math.abs(Math.sin(spin)), 0, 0, Math.PI); g.stroke();
+  text('LEVEL ' + level + '   🪙 ' + coins, 50, 24);
+  g.fillStyle = '#fff'; g.fillRect(30, 70, W - 60, 10);
+  g.fillStyle = '#00c853'; g.fillRect(30, 70, (W - 60) * Math.min(1, pos / (road.length - 1)), 10);
+  if(state == 'ready') text('TAP TO START', H * .25, 34);
+  if(state == 'over') text('GAME OVER - TAP', H * .25, 30);
+  if(state == 'win') text('LEVEL COMPLETE!', H * .25, 30);
+}
+function step(){
+  var i = Math.floor(pos), s = road[i];
+  if(i >= road.length - 1){
+    state = 'win'; level++;
+    localStorage.setItem('lv', level); localStorage.setItem('co', coins); return;
+  }
+  if(Math.abs(bx - s.x) > s.w || (s.block != null && Math.abs(bx - s.block) < .35)){
+    state = 'over'; localStorage.setItem('co', coins); return;
+  }
+  if(s.coin != null && Math.abs(bx - s.coin) < .3){ coins++; delete s.coin; }
+}
+function loop(t){
+  var dt = Math.min(.05, (t - last) / 1000); last = t;
+  if(state == 'play'){
+    var v = Math.min(12, 6 + level * .4);
+    pos += v * dt; spin += v * dt * 2; step();
+  }
+  draw(); requestAnimationFrame(loop);
+}
+c.ontouchstart = function(e){
+  px = e.touches[0].clientX;
+  if(state == 'play') return;
+  if(state != 'ready') build();
+  state = 'play';
+};
+c.ontouchmove = function(e){
+  var x = e.touches[0].clientX;
+  if(state == 'play') bx += (x - px) / W * 3;
+  px = x;
+};
+build(); requestAnimationFrame(loop);
+</script>
