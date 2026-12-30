@@ -4,7 +4,7 @@
 <body style="margin:0;overflow:hidden;touch-action:none"><canvas id="c"></canvas>
 <script>
 var c = document.getElementById('c'), g = c.getContext('2d');
-var W = c.width = innerWidth, H = c.height = innerHeight;
+var W = 0, H = 0;
 var level = +localStorage.getItem('lv') || 1, coins = +localStorage.getItem('co') || 0;
 var road, pos, bx, spin, state = 'ready', last = 0, px = 0;
 function build(){
@@ -77,6 +77,7 @@ function step(){
   if(s.coin != null && Math.abs(bx - s.coin) < .3){ coins++; delete s.coin; }
 }
 function loop(t){
+  if(c.width != innerWidth || c.height != innerHeight){ W = c.width = innerWidth; H = c.height = innerHeight; }
   var dt = Math.min(.05, (t - last) / 1000); last = t;
   if(state == 'play'){
     var v = Math.min(12, 6 + level * .4);
