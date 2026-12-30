@@ -1,100 +1,120 @@
 <!DOCTYPE html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<body style="margin:0;overflow:hidden;touch-action:none"><canvas id="c"></canvas>
+<body style="margin:0;overflow:hidden;touch-action:none;background:#000"><canvas id="c"></canvas>
 <script>
 var c = document.getElementById('c'), g = c.getContext('2d');
-var W = 0, H = 0;
-var level = +localStorage.getItem('lv') || 1, coins = +localStorage.getItem('co') || 0;
-var road, pos, bx, spin, state = 'ready', last = 0, px = 0;
-function build(){
-  road = []; var x = 0, n = 50 + level * 8;
-  for(var i = 0; i < n; i++){
-    var s = {x:0, w:1};
-    if(i > 7 && i < n - 5){
-      if(i % 4 == 0) x = Math.max(-.6, Math.min(.6, x + (Math.random() - .5) * .6));
-      s.w = Math.floor(i / 6) % 3 == 2 ? .55 : 1;
-      if(i % 6 == 3 && s.w == 1) s.block = x + (Math.random() < .5 ? -.55 : .55);
-      else if(i % 2) s.coin = x + (Math.random() - .5) * .5;
-    }
-    s.x = x; road.push(s);
-  }
-  pos = 0; bx = 0; spin = 0;
-}
-function P(x, z){
-  var d = Math.max(.6, z - pos + 4);
-  return [W / 2 + x * W * 1.7 / d, H * .3 + H * 1.8 / d];
-}
-function quad(a, b, col){
+var W = 0, H = 0, FIN = 5000, best = +localStorage.getItem('best') || 0;
+var state = 'ready', held = false, last = 0, px = 0, overAt = 0;
+var pos, bx, spin, cars, acc, lane, speed;
+var colors = ['#e53935','#1e88e5','#fdd835','#43a047','#fafafa','#8e24aa'];
+var city = [];
+for(var i = 0; i < 18; i++) city.push({h:.05 + Math.random() * .14, c:['#455a64','#546e7a','#37474f','#607d8b'][i % 4]});
+function reset(){ pos = 0; bx = .5; spin = 0; cars = []; acc = 0; lane = 0; speed = 12; }
+function k(d){ return W * 1.7 / d; }
+function P(x, d){ return [W / 2 + x * k(d), H * .3 + H * 1.8 / d]; }
+function box(x, y, w, h, col){ g.fillStyle = col; g.fillRect(x, y, w, h); }
+function poly(p, col){
   g.fillStyle = col; g.beginPath();
-  g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]);
-  g.lineTo(b[2], b[3]); g.lineTo(a[2], a[3]); g.fill();
+  p.forEach(function(q, i){ i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]); });
+  g.fill();
 }
-function circle(x, y, r, col){
-  g.fillStyle = col; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
-}
+function strip(x1, x2, near, far, col){ poly([P(x1, near), P(x2, near), P(x2, far), P(x1, far)], col); }
 function text(t, y, size){
   g.font = 'bold ' + size + 'px sans-serif'; g.textAlign = 'center';
-  g.lineWidth = 6; g.strokeStyle = '#123'; g.strokeText(t, W / 2, y);
+  g.lineWidth = 5; g.strokeStyle = '#000'; g.strokeText(t, W / 2, y);
   g.fillStyle = '#fff'; g.fillText(t, W / 2, y);
 }
-function draw(){
-  var sky = g.createLinearGradient(0, 0, 0, H);
-  sky.addColorStop(0, '#4fc3f7'); sky.addColorStop(1, '#e1bee7');
-  g.fillStyle = sky; g.fillRect(0, 0, W, H);
-  var first = Math.max(0, Math.floor(pos) - 2);
-  for(var i = Math.min(road.length - 1, first + 30); i >= first; i--){
-    var s = road[i], l = P(s.x - s.w, i), r = P(s.x + s.w, i), L = P(s.x - s.w, i + 1), R = P(s.x + s.w, i + 1);
-    var col = i == road.length - 1 ? '#ffd600' : i % 2 ? '#7b1fa2' : '#ab47bc';
-    quad([l[0], l[1], r[0], r[1]], [L[0], L[1], R[0], R[1]], col);
-    var k = W * 1.7 / Math.max(.6, i - pos + 4);
-    if(s.block != null){
-      var b = P(s.block, i);
-      g.fillStyle = '#e53935'; g.fillRect(b[0] - k * .25, b[1] - k * .4, k * .5, k * .4);
-    }
-    if(s.coin != null){ var q = P(s.coin, i); circle(q[0], q[1] - k * .15, k * .1, '#ffeb3b'); }
-  }
-  var p = P(bx, pos), rad = W * .1;
-  circle(p[0], p[1] - rad, rad, '#ff6d00');
-  g.strokeStyle = '#fff'; g.lineWidth = rad * .25; g.beginPath();
-  g.ellipse(p[0], p[1] - rad, rad * .92, rad * .9 * Math.abs(Math.sin(spin)), 0, 0, Math.PI); g.stroke();
-  text('LEVEL ' + level + '   🪙 ' + coins, 50, 24);
-  g.fillStyle = '#fff'; g.fillRect(30, 70, W - 60, 10);
-  g.fillStyle = '#00c853'; g.fillRect(30, 70, (W - 60) * Math.min(1, pos / (road.length - 1)), 10);
-  if(state == 'ready') text('TAP TO START', H * .25, 34);
-  if(state == 'over') text('GAME OVER - TAP', H * .25, 30);
-  if(state == 'win') text('LEVEL COMPLETE!', H * .25, 30);
+function house(x, d, n){
+  var p = P(x, d), w = k(d) * .9, h = k(d) * (1.2 + (n * 7 % 5) * .35);
+  box(p[0] - w / 2, p[1] - h, w, h, ['#8d6e63','#78909c','#bcaaa4','#5c6bc0'][n % 4]);
+  for(var r = 0; r < 5; r++) for(var q = 0; q < 3; q++)
+    box(p[0] - w * .38 + q * w * .29, p[1] - h * .93 + r * h * .18, w * .17, h * .09, (r + q + n) % 3 ? '#b3e5fc' : '#ffe082');
 }
-function step(){
-  var i = Math.floor(pos), s = road[i];
-  if(i >= road.length - 1){
-    state = 'win'; level++;
-    localStorage.setItem('lv', level); localStorage.setItem('co', coins); return;
+function car(a){
+  var d = a.z - pos + 4; if(d < 1.2 || d > 64) return;
+  var p = P(a.x, d), s = k(d), x = p[0], y = p[1];
+  box(x - s * .3, y - s * .1, s * .14, s * .1, '#111');
+  box(x + s * .16, y - s * .1, s * .14, s * .1, '#111');
+  box(x - s * .34, y - s * .33, s * .68, s * .26, a.col);
+  poly([[x - s * .25, y - s * .33], [x - s * .17, y - s * .54], [x + s * .17, y - s * .54], [x + s * .25, y - s * .33]], a.col);
+  poly([[x - s * .2, y - s * .34], [x - s * .14, y - s * .5], [x + s * .14, y - s * .5], [x + s * .2, y - s * .34]], '#81d4fa');
+  box(x - s * .29, y - s * .26, s * .13, s * .07, '#fff59d');
+  box(x + s * .16, y - s * .26, s * .13, s * .07, '#fff59d');
+}
+function draw(){
+  var hz = H * .3, sky = g.createLinearGradient(0, 0, 0, hz);
+  sky.addColorStop(0, '#2196f3'); sky.addColorStop(1, '#ffe0b2');
+  box(0, 0, W, hz, sky);
+  city.forEach(function(b, i){
+    var w = W / 18, h = b.h * H, x = i * w;
+    box(x, hz + H * .03 - h, w * .92, h, b.c);
+    for(var y = hz + H * .045 - h; y < hz; y += 14){ box(x + w * .15, y, w * .2, 6, '#ffe082'); box(x + w * .55, y, w * .2, 6, '#ffe082'); }
+  });
+  box(0, hz + H * .028, W, H, '#558b2f');
+  strip(-1.55, 1.55, .8, 64, '#bdbdbd');
+  strip(-1.1, 1.1, .8, 64, '#424242');
+  strip(-1.05, -.99, .8, 64, '#fff');
+  strip(.99, 1.05, .8, 64, '#fff');
+  for(var z = 56 - pos % 4; z > -2; z -= 4) strip(-.03, .03, Math.max(.8, z + 4), Math.max(.8, z + 6), '#ffeb3b');
+  var n = Math.floor(pos / 7);
+  for(var j = 7; j >= 0; j--){
+    var d = (n + j) * 7 - pos + 4;
+    if(d > 1.5){ house(-2.3, d, n + j); house(2.3, d, n + j + 1); }
   }
-  if(Math.abs(bx - s.x) > s.w || (s.block != null && Math.abs(bx - s.block) < .35)){
-    state = 'over'; localStorage.setItem('co', coins); return;
+  var far = cars.slice().sort(function(a, b){ return b.z - a.z; });
+  far.forEach(function(a){ if(a.z >= pos) car(a); });
+  var p = P(bx, 4), r = W * .1;
+  g.fillStyle = 'rgba(0,0,0,.35)'; g.beginPath(); g.ellipse(p[0], p[1], r, r * .3, 0, 0, 7); g.fill();
+  g.fillStyle = '#ff6d00'; g.beginPath(); g.arc(p[0], p[1] - r, r, 0, 7); g.fill();
+  g.strokeStyle = '#fff'; g.lineWidth = r * .25; g.beginPath();
+  g.ellipse(p[0], p[1] - r, r * .9, r * .9 * Math.abs(Math.sin(spin)), 0, 0, Math.PI); g.stroke();
+  far.forEach(function(a){ if(a.z < pos) car(a); });
+  text(Math.floor(pos) + ' m / ' + FIN + ' m', 40, 24);
+  text('வேகம் ' + Math.round(held ? speed * 4 : 0) + '   Best ' + best + ' m', 70, 16);
+  if(state == 'ready') text('தொட்டுப் பிடியுங்கள்', H * .5, 30);
+  if(state == 'play' && !held) text('HOLD TO RUN', H * .5, 30);
+  if(state == 'over') text('💥 CRASH! மீண்டும் தொடவும்', H * .5, 24);
+  if(state == 'win') text('🏆 நீங்கள் ஜெயித்தீர்கள்!', H * .5, 28);
+}
+function end(s){
+  state = s; held = false; overAt = Date.now();
+  best = Math.max(best, Math.floor(pos)); localStorage.setItem('best', best);
+}
+function update(dt){
+  speed = Math.min(40, 12 + pos * .012);
+  var v = held ? speed : 0, before = pos;
+  pos += v * dt; spin += v * dt * 2;
+  acc += (v + 8) * dt;
+  if(acc > (speed + 8) * Math.max(.75, 1.6 - pos / 2500)){
+    acc = 0;
+    if(Math.random() > .2) lane = 1 - lane;
+    cars.push({z:pos + 60, x:lane ? .5 : -.5, col:colors[Math.floor(Math.random() * 6)]});
   }
-  if(s.coin != null && Math.abs(bx - s.coin) < .3){ coins++; delete s.coin; }
+  cars.forEach(function(a){
+    var old = a.z - before;
+    a.z -= 8 * dt;
+    if(state == 'play' && old > -.6 && a.z - pos < .6 && Math.abs(bx - a.x) < .45) end('over');
+  });
+  cars = cars.filter(function(a){ return a.z - pos > -3; });
+  if(state == 'play' && pos >= FIN) end('win');
 }
 function loop(t){
   if(c.width != innerWidth || c.height != innerHeight){ W = c.width = innerWidth; H = c.height = innerHeight; }
   var dt = Math.min(.05, (t - last) / 1000); last = t;
-  if(state == 'play'){
-    var v = Math.min(12, 6 + level * .4);
-    pos += v * dt; spin += v * dt * 2; step();
-  }
+  if(state == 'play') update(dt);
   draw(); requestAnimationFrame(loop);
 }
 c.ontouchstart = function(e){
   px = e.touches[0].clientX;
-  if(state == 'play') return;
-  if(state != 'ready') build();
-  state = 'play';
+  if(state == 'over' || state == 'win'){ if(Date.now() - overAt < 800) return; reset(); }
+  state = 'play'; held = true;
 };
 c.ontouchmove = function(e){
   var x = e.touches[0].clientX;
-  if(state == 'play') bx += (x - px) / W * 3;
+  if(state == 'play') bx = Math.max(-.85, Math.min(.85, bx + (x - px) / W * 3));
   px = x;
 };
-build(); requestAnimationFrame(loop);
+c.ontouchend = c.ontouchcancel = function(e){ held = e.touches.length > 0; };
+reset(); requestAnimationFrame(loop);
 </script>
